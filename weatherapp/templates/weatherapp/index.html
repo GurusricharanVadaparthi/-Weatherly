@@ -1,0 +1,106 @@
+{% extends 'weatherapp/base.html' %}
+{% load static %}
+{% block content %}
+<div class="container">
+    <!-- Search -->
+    <div class="search-section glass">
+        <form id="searchForm">
+            <div class="search-box">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="text" id="cityInput" placeholder="Search for a city..." autocomplete="off">
+                <button type="submit"><i class="fa-solid fa-arrow-right"></i></button>
+            </div>
+            <div class="search-actions">
+                <button type="button" id="locateBtn" class="action-btn"><i class="fa-solid fa-location-crosshairs"></i> My Location</button>
+                <div class="unit-toggle">
+                    <button type="button" class="unit-btn active" data-unit="metric">°C</button>
+                    <button type="button" class="unit-btn" data-unit="imperial">°F</button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <div id="loader" class="loader hidden"><div class="spinner"></div></div>
+
+    <!-- Weather Display -->
+    <div id="weatherContent" class="weather-content hidden">
+        <!-- Current Weather -->
+        <div class="current-weather glass">
+            <div class="current-left">
+                <h2 id="cityName">--</h2>
+                <div id="dateTime">
+                    <span class="date-text">Loading...</span>
+                    <span class="time-text">--:--</span>
+                </div>
+                <div class="temp-display">
+                    <img id="weatherIcon" src="" alt="weather">
+                    <h1 id="temperature">--°</h1>
+                </div>
+                <p id="description" class="description">--</p>
+                <p id="feelsLike">Feels like --°</p>
+                {% if user.is_authenticated %}
+                <button id="favBtn" class="fav-btn"><i class="fa-regular fa-star"></i> Add to Favorites</button>
+                {% endif %}
+            </div>
+            <div class="current-right">
+                <div class="detail-grid">
+                    <div class="detail-card"><i class="fa-solid fa-droplet"></i><span>Humidity</span><strong id="humidity">--%</strong></div>
+                    <div class="detail-card"><i class="fa-solid fa-wind"></i><span>Wind</span><strong id="wind">-- m/s</strong></div>
+                    <div class="detail-card"><i class="fa-solid fa-gauge"></i><span>Pressure</span><strong id="pressure">-- hPa</strong></div>
+                    <div class="detail-card"><i class="fa-solid fa-eye"></i><span>Visibility</span><strong id="visibility">-- km</strong></div>
+                    <div class="detail-card"><i class="fa-solid fa-sun"></i><span>Sunrise</span><strong id="sunrise">--</strong></div>
+                    <div class="detail-card"><i class="fa-solid fa-cloud-moon"></i><span>Sunset</span><strong id="sunset">--</strong></div>
+                    <div class="detail-card"><i class="fa-solid fa-smog"></i><span>Air Quality</span><strong id="aqi">--</strong></div>
+                    <div class="detail-card"><i class="fa-solid fa-temperature-high"></i><span>Max/Min</span><strong id="maxmin">--</strong></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Hourly Forecast -->
+        <div class="forecast-section glass">
+            <h3><i class="fa-solid fa-clock"></i> 24-Hour Forecast</h3>
+            <div id="hourlyForecast" class="hourly-list"></div>
+        </div>
+
+        <!-- 10-Day Forecast -->
+        <div class="forecast-section glass">
+            <div class="forecast-header">
+                <h3><i class="fa-solid fa-calendar-days"></i> 10-Day Forecast</h3>
+                <div class="view-toggle">
+                    <button class="view-btn active" data-view="grid"><i class="fa-solid fa-grip"></i></button>
+                    <button class="view-btn" data-view="list"><i class="fa-solid fa-list"></i></button>
+                </div>
+            </div>
+            <div id="dailyForecast" class="daily-list-10"></div>
+        </div>
+
+        <!-- Chart -->
+        <div class="forecast-section glass">
+            <h3><i class="fa-solid fa-chart-line"></i> Temperature Trend</h3>
+            <canvas id="tempChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Sidebar: History & Favorites -->
+    {% if user.is_authenticated %}
+    <aside class="sidebar glass">
+        {% if favorites %}
+        <h4><i class="fa-solid fa-star"></i> Favorites</h4>
+        <ul class="quick-list">
+            {% for f in favorites %}
+            <li><a href="#" class="quick-city" data-city="{{ f.city }}">{{ f.city }}</a></li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+        {% if history %}
+        <h4><i class="fa-solid fa-clock-rotate-left"></i> Recent</h4>
+        <ul class="quick-list">
+            {% for h in history %}
+            <li><a href="#" class="quick-city" data-city="{{ h.city }}">{{ h.city }}</a></li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+    </aside>
+    {% endif %}
+</div>
+{% endblock %}

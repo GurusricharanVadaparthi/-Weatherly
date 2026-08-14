@@ -1,0 +1,24 @@
+{% extends 'weatherapp/base.html' %}
+{% block content %}
+<div class="container">
+    <div class="glass" style="padding:2rem;">
+        <h2><i class="fa-solid fa-star"></i> Your Favorite Cities</h2>
+        {% if favorites %}
+            <div class="fav-grid">
+                {% for f in favorites %}
+                <div class="fav-card">
+                    <h3>{{ f.city }}</h3>
+                    <p>{{ f.country }}</p>
+                    <div class="fav-actions">
+                        <a href="/?city={{ f.city }}" class="btn-primary">View</a>
+                        <a href="{% url 'remove_favorite' f.id %}" class="btn-danger">Remove</a>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p>No favorites yet. Add some from the home page!</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
