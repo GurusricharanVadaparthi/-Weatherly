@@ -146,35 +146,6 @@
 
 ---
 
-## 🖼️ Screenshots
-
-### Home Page – Morning Theme
-
-![Home Page](screenshots/home-morning.png)
-
-### Weather Details – Afternoon
-
-![Weather Details](screenshots/weather-afternoon.png)
-
-### Night View
-
-![Night View](screenshots/night-view.png)
-
-### Rain Animation
-
-![Rain Animation](screenshots/rain-animation.png)
-
-### 10-Day Forecast
-
-![10-Day Forecast](screenshots/forecast.png)
-
-### Login Page
-
-![Login Page](screenshots/login.png)
-
-### Favorites Management
-
-![Favorites](screenshots/favorites.png)
 
 ---
 
