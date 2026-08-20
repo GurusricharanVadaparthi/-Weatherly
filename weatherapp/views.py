@@ -149,6 +149,7 @@ def create_session():
     retry = Retry(
         total=3,
         backoff_factor=1,
+        # Do not retry 429; retrying a rate-limit response can make it worse.
         status_forcelist=[500, 502, 503, 504],
         allowed_methods=["GET"],
     )
@@ -156,6 +157,7 @@ def create_session():
     session.mount("http://", adapter)
     session.mount("https://", adapter)
     return session
+
 
 http_session = create_session()
 
@@ -175,7 +177,8 @@ def safe_get(url, timeout=REQUEST_TIMEOUT, headers=None):
         print(f"Connection error: {url[:100]}...")
         return None
     except requests.exceptions.HTTPError as e:
-        status = e.response.status_code if e.response else "unknown"
+        # Response objects for 4xx/5xx can evaluate to False, so check for None explicitly.
+        status = e.response.status_code if e.response is not None else "unknown"
         print(f"HTTP error {status}: {url[:100]}...")
         return None
     except Exception as e:
@@ -189,7 +192,7 @@ def safe_get(url, timeout=REQUEST_TIMEOUT, headers=None):
 def get_wind_direction(degrees):
     directions = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
                   "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
-    index = round(degrees / 22.5) % 16
+    index = round(float(degrees or 0) / 22.5) % 16
     return directions[index]
 
 
@@ -226,6 +229,37 @@ def weather_code_to_owm(code, is_day=True):
         99: (f"11{suffix}", "Thunderstorm", "Thunderstorm with heavy hail"),
     }
     return mapping.get(code, (f"01{suffix}", "Clear", "Unknown"))
+
+
+def calculate_time_period(local_dt, sunrise, sunset):
+    try:
+        sunrise_hour, sunrise_minute = [int(x) for x in sunrise.split(":")]
+        sunset_hour, sunset_minute = [int(x) for x in sunset.split(":")]
+
+        current_minutes = local_dt.hour * 60 + local_dt.minute
+        sunrise_minutes = sunrise_hour * 60 + sunrise_minute
+        sunset_minutes = sunset_hour * 60 + sunset_minute
+
+        dawn_start = sunrise_minutes - 30
+        morning_end = sunrise_minutes + 240
+        sunset_start = sunset_minutes - 60
+        night_start = sunset_minutes + 30
+
+        if current_minutes < dawn_start or current_minutes >= night_start:
+            return "night"
+        if dawn_start <= current_minutes < morning_end:
+            return "morning"
+        if morning_end <= current_minutes < sunset_start:
+            return "afternoon"
+        return "sunset"
+    except Exception:
+        if 5 <= local_dt.hour < 12:
+            return "morning"
+        if 12 <= local_dt.hour < 17:
+            return "afternoon"
+        if 17 <= local_dt.hour < 20:
+            return "sunset"
+        return "night"
 
 # ============================================================
 # GEOCODING SCORING
@@ -267,7 +301,6 @@ def score_location_result(result, search_text, require_india=False, target_state
     if require_india and country == "IN":
         score += 200
 
-    # Prefer major cities (with population) for global searches
     population = result.get("population", 0) or 0
     if population > 1000000:
         score += 50
@@ -315,6 +348,7 @@ def find_best_owm_location(city, require_india=False):
             "country_code": result.get("country", ""),
             "admin1": result.get("state", ""),
         }
+
         if candidate["lat"] is None or candidate["lon"] is None:
             continue
 
@@ -338,7 +372,10 @@ def find_best_owm_location(city, require_india=False):
             print(f"Rejected wrong-country result for {search_text}")
             return None
 
-    print(f"OWM selected: {best.get('name')}, {best.get('country')} ({best.get('lat')}, {best.get('lon')})")
+    print(
+        f"OWM selected: {best.get('name')}, {best.get('country')} "
+        f"({best.get('lat')}, {best.get('lon')})"
+    )
     return best
 
 
@@ -382,6 +419,7 @@ def find_best_open_meteo_location(city, require_india=False):
             "admin1": result.get("admin1", ""),
             "population": result.get("population", 0),
         }
+
         if candidate["lat"] is None or candidate["lon"] is None:
             continue
 
@@ -405,8 +443,285 @@ def find_best_open_meteo_location(city, require_india=False):
             print(f"Rejected wrong Open-Meteo result for {search_text}")
             return None
 
-    print(f"Open-Meteo selected: {best.get('name')}, {best.get('country')} ({best.get('lat')}, {best.get('lon')})")
+    print(
+        f"Open-Meteo selected: {best.get('name')}, {best.get('country')} "
+        f"({best.get('lat')}, {best.get('lon')})"
+    )
     return best
+
+# ============================================================
+# OPENWEATHERMAP FALLBACK
+# ============================================================
+
+def get_openweather_fallback(city_name, country, lat, lon, units="metric"):
+    """
+    Used only when Open-Meteo is unavailable/rate-limited.
+    Keeps the same response keys expected by the existing Weatherly frontend.
+    """
+    print(f"Using OpenWeatherMap fallback for {city_name}")
+
+    if not API_KEY:
+        return {"error": "Weather services are temporarily unavailable."}
+
+    current_url = (
+        "https://api.openweathermap.org/data/2.5/weather"
+        f"?lat={lat}&lon={lon}&appid={API_KEY}&units={units}"
+    )
+    forecast_url = (
+        "https://api.openweathermap.org/data/2.5/forecast"
+        f"?lat={lat}&lon={lon}&appid={API_KEY}&units={units}"
+    )
+    aqi_url = (
+        "https://api.openweathermap.org/data/2.5/air_pollution"
+        f"?lat={lat}&lon={lon}&appid={API_KEY}"
+    )
+
+    current_data = safe_get(current_url)
+    if not current_data or "main" not in current_data:
+        return {"error": "Weather services are temporarily unavailable."}
+
+    forecast_data = safe_get(forecast_url) or {}
+    aqi_data = safe_get(aqi_url) or {}
+
+    main_data = current_data.get("main", {})
+    wind = current_data.get("wind", {})
+    clouds = current_data.get("clouds", {})
+    sys_data = current_data.get("sys", {})
+    weather_list = current_data.get("weather", [])
+    weather = weather_list[0] if weather_list else {}
+
+    timezone_offset = int(current_data.get("timezone", 0) or 0)
+    utc_now = datetime.datetime.utcnow()
+    city_local_time = utc_now + datetime.timedelta(seconds=timezone_offset)
+
+    sunrise = "06:00"
+    sunset = "18:00"
+
+    if sys_data.get("sunrise"):
+        sunrise_dt = (
+            datetime.datetime.utcfromtimestamp(sys_data["sunrise"])
+            + datetime.timedelta(seconds=timezone_offset)
+        )
+        sunrise = sunrise_dt.strftime("%H:%M")
+
+    if sys_data.get("sunset"):
+        sunset_dt = (
+            datetime.datetime.utcfromtimestamp(sys_data["sunset"])
+            + datetime.timedelta(seconds=timezone_offset)
+        )
+        sunset = sunset_dt.strftime("%H:%M")
+
+    rain_data = current_data.get("rain", {})
+    snow_data = current_data.get("snow", {})
+    rain_amount = float(rain_data.get("1h", rain_data.get("3h", 0)) or 0)
+    snow_amount = float(snow_data.get("1h", snow_data.get("3h", 0)) or 0)
+    precipitation = rain_amount + snow_amount
+
+    # OpenWeather AQI (1 to 5)
+    aqi_value = None
+    aqi_label = "N/A"
+    aqi_color = "#888"
+
+    try:
+        pollution_list = aqi_data.get("list", [])
+        if pollution_list:
+            raw_aqi = pollution_list[0].get("main", {}).get("aqi")
+            aqi_map = {
+                1: ("Good", "#51cf66"),
+                2: ("Fair", "#94d82d"),
+                3: ("Moderate", "#ffd43b"),
+                4: ("Poor", "#ff922b"),
+                5: ("Very Poor", "#ff6b6b"),
+            }
+            if raw_aqi in aqi_map:
+                aqi_value = raw_aqi
+                aqi_label, aqi_color = aqi_map[raw_aqi]
+    except Exception as e:
+        print(f"OpenWeather AQI error: {e}")
+
+    forecast_items = forecast_data.get("list", [])
+
+    # OpenWeather free forecast is in 3-hour intervals.
+    hourly = []
+    for item in forecast_items[:8]:
+        try:
+            item_time = (
+                datetime.datetime.utcfromtimestamp(item["dt"])
+                + datetime.timedelta(seconds=timezone_offset)
+            )
+            item_weather_list = item.get("weather", [])
+            item_weather = item_weather_list[0] if item_weather_list else {}
+            item_main = item.get("main", {})
+            item_wind = item.get("wind", {})
+
+            hourly.append({
+                "time": item_time.strftime("%H:%M"),
+                "temp": round(item_main.get("temp", 0)),
+                "feels_like": round(item_main.get("feels_like", 0)),
+                "icon": item_weather.get("icon", "01d"),
+                "humidity": item_main.get("humidity", 0),
+                "wind": round(item_wind.get("speed", 0) or 0, 1),
+                "pop": round((item.get("pop", 0) or 0) * 100),
+            })
+        except Exception as e:
+            print(f"OpenWeather hourly processing error: {e}")
+
+    # Group 3-hour forecast entries by date.
+    grouped_days = {}
+    for item in forecast_items:
+        try:
+            item_time = (
+                datetime.datetime.utcfromtimestamp(item["dt"])
+                + datetime.timedelta(seconds=timezone_offset)
+            )
+            date_key = item_time.strftime("%Y-%m-%d")
+            grouped_days.setdefault(date_key, []).append(item)
+        except Exception:
+            continue
+
+    daily_list = []
+
+    for date_key, entries in list(grouped_days.items())[:6]:
+        if not entries:
+            continue
+
+        try:
+            date_obj = datetime.datetime.strptime(date_key, "%Y-%m-%d")
+            temps_min = []
+            temps_max = []
+            feels = []
+            precipitation_values = []
+            pops = []
+            winds = []
+
+            representative = entries[0]
+            closest_to_noon = 100
+
+            for item in entries:
+                item_main = item.get("main", {})
+                temps_min.append(item_main.get("temp_min", item_main.get("temp", 0)))
+                temps_max.append(item_main.get("temp_max", item_main.get("temp", 0)))
+                feels.append(item_main.get("feels_like", item_main.get("temp", 0)))
+
+                item_rain = item.get("rain", {}).get("3h", 0) or 0
+                item_snow = item.get("snow", {}).get("3h", 0) or 0
+                precipitation_values.append(item_rain + item_snow)
+                pops.append((item.get("pop", 0) or 0) * 100)
+                winds.append(item.get("wind", {}).get("speed", 0) or 0)
+
+                item_local_time = (
+                    datetime.datetime.utcfromtimestamp(item["dt"])
+                    + datetime.timedelta(seconds=timezone_offset)
+                )
+                noon_distance = abs(item_local_time.hour - 12)
+
+                if noon_distance < closest_to_noon:
+                    closest_to_noon = noon_distance
+                    representative = item
+
+            rep_weather_list = representative.get("weather", [])
+            rep_weather = rep_weather_list[0] if rep_weather_list else {}
+
+            day_temp_min = round(min(temps_min or [0]))
+            day_temp_max = round(max(temps_max or [0]))
+
+            daily_list.append({
+                "date": date_key,
+                "day": date_obj.strftime("%a"),
+                "day_full": date_obj.strftime("%A"),
+                "day_short": date_obj.strftime("%b %d"),
+                "temp_min": day_temp_min,
+                "temp_max": day_temp_max,
+                "temp_avg": round((day_temp_min + day_temp_max) / 2),
+                "feels_max": round(max(feels or [0])),
+                "feels_min": round(min(feels or [0])),
+                "icon": rep_weather.get("icon", "01d"),
+                "main": rep_weather.get("main", "Clear"),
+                "description": rep_weather.get("description", "Weather").capitalize(),
+                "precipitation": round(sum(precipitation_values), 1),
+                "pop": round(max(pops or [0])),
+                "wind": round(max(winds or [0]), 1),
+                "uv": 0,
+                "is_today": date_key == city_local_time.strftime("%Y-%m-%d"),
+                "is_forecast": len(daily_list) >= 5,
+            })
+
+        except Exception as e:
+            print(f"OpenWeather daily processing error: {e}")
+
+    icon = weather.get("icon", "01d")
+    main = weather.get("main", "Clear")
+    description = weather.get("description", "Weather information available").capitalize()
+    is_daytime = icon.endswith("d")
+
+    if daily_list:
+        today_forecast = next(
+            (day for day in daily_list if day.get("is_today")),
+            daily_list[0],
+        )
+        real_temp_min = today_forecast["temp_min"]
+        real_temp_max = today_forecast["temp_max"]
+        today_pop = today_forecast["pop"]
+        today_precip = today_forecast["precipitation"]
+    else:
+        real_temp_min = round(main_data.get("temp_min", main_data.get("temp", 0)))
+        real_temp_max = round(main_data.get("temp_max", main_data.get("temp", 0)))
+        today_pop = 0
+        today_precip = precipitation
+
+    visibility = round(
+        (current_data.get("visibility", 10000) or 10000) / 1000,
+        1,
+    )
+
+    return {
+        "city": current_data.get("name", city_name) or city_name,
+        "country": sys_data.get("country", country) or country,
+        "lat": lat,
+        "lon": lon,
+        "temp": round(main_data.get("temp", 0)),
+        "feels_like": round(main_data.get("feels_like", 0)),
+        "temp_min": real_temp_min,
+        "temp_max": real_temp_max,
+        "humidity": main_data.get("humidity", 0),
+        "pressure": main_data.get("pressure", 1013),
+        "visibility": visibility,
+        "wind_speed": round(wind.get("speed", 0) or 0, 1),
+        "wind_deg": wind.get("deg", 0),
+        "wind_direction": get_wind_direction(wind.get("deg", 0)),
+        "wind_gusts": round(wind.get("gust", 0) or 0, 1),
+        "cloudiness": clouds.get("all", 0),
+        "precipitation": round(precipitation, 1),
+        "description": description,
+        "icon": icon,
+        "main": main,
+        "sunrise": sunrise,
+        "sunset": sunset,
+        "aqi": aqi_value,
+        "aqi_label": aqi_label,
+        "aqi_color": aqi_color,
+        "daily": daily_list,
+        "hourly": hourly,
+        "day": city_local_time.strftime("%A, %B %d — %H:%M"),
+        "local_hour": city_local_time.hour,
+        "is_daytime": is_daytime,
+        "time_period": calculate_time_period(city_local_time, sunrise, sunset),
+        "units": units,
+        "data_source": "OpenWeatherMap (Fallback)",
+        "timezone": "",
+        "timezone_offset_seconds": timezone_offset,
+        "server_utc_timestamp": int(utc_now.timestamp() * 1000),
+        "current_time_iso": city_local_time.strftime("%Y-%m-%dT%H:%M"),
+        "rain_amount": round(rain_amount, 2),
+        "snow_amount": round(snow_amount, 2),
+        "is_raining": rain_amount > 0,
+        "is_snowing": snow_amount > 0,
+        "humidity_val": main_data.get("humidity", 0),
+        "cloud_cover": clouds.get("all", 0),
+        "pop_max_3h": hourly[0]["pop"] if hourly else 0,
+        "today_pop": today_pop,
+        "today_precip": round(today_precip, 1),
+    }
 
 # ============================================================
 # MAIN WEATHER FUNCTION
@@ -441,7 +756,6 @@ def get_weather_data(city=None, lat=None, lon=None, units="metric"):
                 )
                 display_location_name = None
 
-            # ✅ ONLY force India for Indian states/UTs, NOT for global cities
             require_india = bool(state_display_name or ut_display_name)
 
             # ATTEMPT 1: OpenWeatherMap
@@ -472,7 +786,6 @@ def get_weather_data(city=None, lat=None, lon=None, units="metric"):
                 except Exception as e:
                     print(f"Open-Meteo geocoding failed: {e}")
 
-            # Preserve the state/UT name in the UI
             if display_location_name and lat is not None and lon is not None:
                 city_name = display_location_name
                 country = "IN"
@@ -572,8 +885,22 @@ def get_weather_data(city=None, lat=None, lon=None, units="metric"):
         )
 
         om_data = safe_get(om_url)
+
+        # IMPORTANT CHANGE:
+        # If Render is rate-limited by Open-Meteo, use OpenWeatherMap
+        # instead of returning an error to the frontend.
         if not om_data or "current" not in om_data:
-            return {"error": "Unable to fetch weather data. Please try again."}
+            print(
+                "Open-Meteo unavailable. "
+                "Switching to OpenWeatherMap fallback."
+            )
+            return get_openweather_fallback(
+                city_name=city_name,
+                country=country,
+                lat=lat,
+                lon=lon,
+                units=units,
+            )
 
         current = om_data["current"]
 
@@ -623,10 +950,12 @@ def get_weather_data(city=None, lat=None, lon=None, units="metric"):
         # NEXT 3 HOURS
         next_hours_pop_max = 0
         next_hours_precip_total = 0
+
         try:
             h = om_data.get("hourly", {})
             pops = h.get("precipitation_probability", [])
             precips = h.get("precipitation", [])
+
             for i in range(current_hour_index, min(current_hour_index + 3, len(pops))):
                 if i < len(pops) and pops[i] is not None:
                     next_hours_pop_max = max(next_hours_pop_max, pops[i] or 0)
@@ -638,6 +967,7 @@ def get_weather_data(city=None, lat=None, lon=None, units="metric"):
         # TODAY'S PRECIPITATION
         today_pop = 0
         today_precip = 0
+
         try:
             daily = om_data.get("daily", {})
             today_pop = daily.get("precipitation_probability_max", [0])[0] or 0
@@ -688,6 +1018,7 @@ def get_weather_data(city=None, lat=None, lon=None, units="metric"):
 
         # VISIBILITY
         visibility = 10
+
         try:
             if "hourly" in om_data and "visibility" in om_data["hourly"]:
                 vis = om_data["hourly"]["visibility"][current_hour_index]
@@ -705,11 +1036,14 @@ def get_weather_data(city=None, lat=None, lon=None, units="metric"):
 
         if "daily" in om_data:
             daily = om_data["daily"]
+
             for i in range(min(10, len(daily.get("time", [])))):
                 try:
                     date_obj = datetime.datetime.strptime(daily["time"][i], "%Y-%m-%d")
                     day_weather_code = daily["weather_code"][i]
-                    d_icon, d_main, d_desc = weather_code_to_owm(day_weather_code, is_day=True)
+                    d_icon, d_main, d_desc = weather_code_to_owm(
+                        day_weather_code, is_day=True
+                    )
 
                     daily_list.append({
                         "date": daily["time"][i],
@@ -718,7 +1052,12 @@ def get_weather_data(city=None, lat=None, lon=None, units="metric"):
                         "day_short": date_obj.strftime("%b %d"),
                         "temp_min": round(daily["temperature_2m_min"][i]),
                         "temp_max": round(daily["temperature_2m_max"][i]),
-                        "temp_avg": round((daily["temperature_2m_min"][i] + daily["temperature_2m_max"][i]) / 2),
+                        "temp_avg": round(
+                            (
+                                daily["temperature_2m_min"][i]
+                                + daily["temperature_2m_max"][i]
+                            ) / 2
+                        ),
                         "feels_max": round(daily["apparent_temperature_max"][i]),
                         "feels_min": round(daily["apparent_temperature_min"][i]),
                         "icon": d_icon,
@@ -749,14 +1088,20 @@ def get_weather_data(city=None, lat=None, lon=None, units="metric"):
 
         # HOURLY FORECAST
         hourly = []
+
         if "hourly" in om_data:
             h = om_data["hourly"]
+
             try:
-                for i in range(current_hour_index, min(current_hour_index + 24, len(h["time"]))):
+                for i in range(
+                    current_hour_index,
+                    min(current_hour_index + 24, len(h["time"])),
+                ):
                     time_obj = datetime.datetime.fromisoformat(h["time"][i])
                     h_code = h["weather_code"][i]
                     h_is_day = 6 <= time_obj.hour <= 18
                     h_icon, _, _ = weather_code_to_owm(h_code, is_day=h_is_day)
+
                     hourly.append({
                         "time": time_obj.strftime("%H:%M"),
                         "temp": round(h["temperature_2m"][i]),
@@ -766,7 +1111,9 @@ def get_weather_data(city=None, lat=None, lon=None, units="metric"):
                         "wind": round(h["wind_speed_10m"][i] or 0, 1),
                         "pop": h["precipitation_probability"][i] or 0,
                     })
+
                 hourly = hourly[:8]
+
             except Exception as e:
                 print(f"Hourly forecast error: {e}")
 
@@ -777,6 +1124,7 @@ def get_weather_data(city=None, lat=None, lon=None, units="metric"):
 
         if aqi_data.get("current"):
             eu_aqi = aqi_data["current"].get("european_aqi")
+
             if eu_aqi is not None:
                 if eu_aqi <= 20:
                     aqi_value, aqi_label, aqi_color = 1, "Good", "#51cf66"
@@ -797,38 +1145,7 @@ def get_weather_data(city=None, lat=None, lon=None, units="metric"):
         local_time = city_local_time.strftime("%A, %B %d — %H:%M")
         local_hour = city_local_time.hour
 
-        # SMART TIME PERIOD
-        try:
-            sunrise_hour = int(sunrise.split(":")[0])
-            sunrise_min = int(sunrise.split(":")[1])
-            sunset_hour = int(sunset.split(":")[0])
-            sunset_min = int(sunset.split(":")[1])
-            current_minutes = local_hour * 60 + city_local_time.minute
-            sunrise_minutes = sunrise_hour * 60 + sunrise_min
-            sunset_minutes = sunset_hour * 60 + sunset_min
-            dawn_start = sunrise_minutes - 30
-            morning_end = sunrise_minutes + 240
-            sunset_start = sunset_minutes - 60
-            night_start = sunset_minutes + 30
-
-            if current_minutes < dawn_start or current_minutes >= night_start:
-                time_period = "night"
-            elif dawn_start <= current_minutes < morning_end:
-                time_period = "morning"
-            elif morning_end <= current_minutes < sunset_start:
-                time_period = "afternoon"
-            else:
-                time_period = "sunset"
-        except Exception as e:
-            print(f"Time period error: {e}")
-            if 5 <= local_hour < 12:
-                time_period = "morning"
-            elif 12 <= local_hour < 17:
-                time_period = "afternoon"
-            elif 17 <= local_hour < 20:
-                time_period = "sunset"
-            else:
-                time_period = "night"
+        time_period = calculate_time_period(city_local_time, sunrise, sunset)
 
         return {
             "city": city_name,
@@ -884,7 +1201,6 @@ def get_weather_data(city=None, lat=None, lon=None, units="metric"):
         traceback.print_exc()
         return {"error": f"Something went wrong: {str(e)}"}
 
-
 # ============================================================
 # VIEWS
 # ============================================================
@@ -892,9 +1208,11 @@ def get_weather_data(city=None, lat=None, lon=None, units="metric"):
 def home(request):
     favorites = []
     history = []
+
     if request.user.is_authenticated:
         favorites = FavoriteCity.objects.filter(user=request.user)[:10]
         history = SearchHistory.objects.filter(user=request.user)[:5]
+
     context = {"favorites": favorites, "history": history}
     return render(request, "weatherapp/index.html", context)
 
@@ -907,12 +1225,15 @@ def get_weather_ajax(request):
 
     if city:
         city = city.strip()
+
         if not city:
             return JsonResponse(
                 {"success": False, "error": "Please enter a city name."},
                 status=400,
             )
+
         data = get_weather_data(city=city, units=units)
+
     elif lat and lon:
         try:
             lat = float(lat)
@@ -922,7 +1243,9 @@ def get_weather_ajax(request):
                 {"success": False, "error": "Invalid location coordinates."},
                 status=400,
             )
+
         data = get_weather_data(lat=lat, lon=lon, units=units)
+
     else:
         data = get_weather_data(city="London", units=units)
 
@@ -933,14 +1256,21 @@ def get_weather_ajax(request):
         )
 
     if isinstance(data, dict) and "error" in data and "city" not in data:
+        # Service failures are not "city not found". Return 503 for them.
+        error_text = data["error"]
+        status_code = 404 if "not found" in error_text.lower() else 503
+
         return JsonResponse(
-            {"success": False, "error": data["error"]}, status=404
+            {"success": False, "error": error_text},
+            status=status_code,
         )
 
     if request.user.is_authenticated:
         try:
             SearchHistory.objects.create(
-                user=request.user, city=data["city"], country=data["country"]
+                user=request.user,
+                city=data["city"],
+                country=data["country"],
             )
         except Exception as e:
             print(f"History save error: {e}")
@@ -955,23 +1285,33 @@ def add_favorite(request):
             body = json.loads(request.body)
             city = body.get("city")
             country = body.get("country", "")
+
             if not city:
                 return JsonResponse(
                     {"success": False, "error": "City is required."},
                     status=400,
                 )
+
             fav, created = FavoriteCity.objects.get_or_create(
-                user=request.user, city=city, defaults={"country": country}
+                user=request.user,
+                city=city,
+                defaults={"country": country},
             )
+
             return JsonResponse({"success": True, "created": created})
+
         except json.JSONDecodeError:
             return JsonResponse(
-                {"success": False, "error": "Invalid request."}, status=400
+                {"success": False, "error": "Invalid request."},
+                status=400,
             )
+
         except Exception as e:
             return JsonResponse(
-                {"success": False, "error": str(e)}, status=500
+                {"success": False, "error": str(e)},
+                status=500,
             )
+
     return JsonResponse({"success": False}, status=400)
 
 
@@ -991,6 +1331,7 @@ def favorites_view(request):
 def register_view(request):
     if request.method == "POST":
         form = RegisterForm(request.POST)
+
         if form.is_valid():
             user = form.save()
             login(request, user)
@@ -998,6 +1339,7 @@ def register_view(request):
             return redirect("home")
     else:
         form = RegisterForm()
+
     return render(request, "weatherapp/register.html", {"form": form})
 
 
@@ -1005,17 +1347,31 @@ def login_view(request):
     if request.method == "POST":
         username = request.POST.get("username")
         password = request.POST.get("password")
-        user = authenticate(request, username=username, password=password)
+
+        user = authenticate(
+            request,
+            username=username,
+            password=password,
+        )
+
         if user:
             login(request, user)
             return redirect("home")
+
         messages.error(request, "Invalid credentials")
+
     return render(request, "weatherapp/login.html")
 
 
 def logout_view(request):
     logout(request)
     return redirect("home")
+
+
+# ============================================================
+# TEMPORARY OPEN-METEO TEST
+# ============================================================
+
 def test_open_meteo(request):
     url = (
         "https://api.open-meteo.com/v1/forecast"
@@ -1029,11 +1385,14 @@ def test_open_meteo(request):
 
         return JsonResponse({
             "status": response.status_code,
-            "response": response.text[:500]
+            "response": response.text[:500],
         })
 
     except Exception as e:
-        return JsonResponse({
-            "error": str(e),
-            "type": type(e).__name__
-        }, status=500)
+        return JsonResponse(
+            {
+                "error": str(e),
+                "type": type(e).__name__,
+            },
+            status=500,
+        )
