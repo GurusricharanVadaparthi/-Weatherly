@@ -1,11 +1,83 @@
 {% extends 'weatherapp/base.html' %}
 {% block content %}
 <div class="auth-container glass">
-    <h2><i class="fa-solid fa-user-plus"></i> Register</h2>
-    <form method="POST">{% csrf_token %}
-        {{ form.as_p }}
-        <button type="submit" class="btn-primary">Create Account</button>
+    <div class="auth-header">
+        <div class="auth-icon">
+            <i class="fa-solid fa-user-plus"></i>
+        </div>
+        <h2>Create Account</h2>
+        <p class="auth-subtitle">Join Weatherly to save your favorite cities</p>
+    </div>
+
+    <form method="POST" class="auth-form">
+        {% csrf_token %}
+        
+        <div class="form-group">
+            <label for="id_username">
+                <i class="fa-solid fa-user"></i> Username
+            </label>
+            <input type="text" name="username" id="id_username" 
+                   placeholder="Choose a username" required 
+                   maxlength="150" autocomplete="username">
+            <small class="form-hint">Letters, digits and @/./+/-/_ only. Max 150 characters.</small>
+            {% if form.username.errors %}
+                <div class="form-error">{{ form.username.errors|join:", " }}</div>
+            {% endif %}
+        </div>
+
+        <div class="form-group">
+            <label for="id_email">
+                <i class="fa-solid fa-envelope"></i> Email
+            </label>
+            <input type="email" name="email" id="id_email" 
+                   placeholder="you@example.com" required 
+                   autocomplete="email">
+            {% if form.email.errors %}
+                <div class="form-error">{{ form.email.errors|join:", " }}</div>
+            {% endif %}
+        </div>
+
+        <div class="form-group">
+            <label for="id_password1">
+                <i class="fa-solid fa-lock"></i> Password
+            </label>
+            <input type="password" name="password1" id="id_password1" 
+                   placeholder="Enter a strong password" required 
+                   autocomplete="new-password">
+            <ul class="password-hints">
+                <li><i class="fa-solid fa-check"></i> At least 8 characters</li>
+                <li><i class="fa-solid fa-check"></i> Not too similar to your personal info</li>
+                <li><i class="fa-solid fa-check"></i> Not a commonly used password</li>
+                <li><i class="fa-solid fa-check"></i> Cannot be entirely numeric</li>
+            </ul>
+            {% if form.password1.errors %}
+                <div class="form-error">{{ form.password1.errors|join:", " }}</div>
+            {% endif %}
+        </div>
+
+        <div class="form-group">
+            <label for="id_password2">
+                <i class="fa-solid fa-lock"></i> Confirm Password
+            </label>
+            <input type="password" name="password2" id="id_password2" 
+                   placeholder="Re-enter your password" required 
+                   autocomplete="new-password">
+            {% if form.password2.errors %}
+                <div class="form-error">{{ form.password2.errors|join:", " }}</div>
+            {% endif %}
+        </div>
+
+        {% if form.non_field_errors %}
+            <div class="form-error">{{ form.non_field_errors|join:", " }}</div>
+        {% endif %}
+
+        <button type="submit" class="btn-primary btn-block">
+            <i class="fa-solid fa-user-plus"></i> Create Account
+        </button>
     </form>
-    <p>Have an account? <a href="{% url 'login' %}">Login</a></p>
+
+    <div class="auth-footer">
+        <p>Already have an account? <a href="{% url 'login' %}">Login here</a></p>
+    </div>
 </div>
 {% endblock %}

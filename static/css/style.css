@@ -31,13 +31,28 @@ body {
     padding:1rem 2rem; background:var(--glass-bg); backdrop-filter:blur(15px);
     border-bottom:1px solid var(--glass-border); position:sticky; top:0; z-index:100;
 }
-.nav-brand { 
-    font-size: 1.7rem; 
-    font-weight: 700; 
-    display: flex; 
-    align-items: center; 
+.nav-brand {
+    font-size: 1.7rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
     gap: 0.5rem;
     letter-spacing: 1px;
+    text-decoration: none !important;
+    color: inherit;
+    cursor: pointer;
+    transition: transform 0.2s ease;
+}
+
+.nav-brand:hover,
+.nav-brand:focus,
+.nav-brand:active,
+.nav-brand:visited {
+    text-decoration: none !important;
+    color: inherit;
+    outline: none;
+    box-shadow: none;
+    transform: scale(1.02);
 }
 
 .nav-brand span {
@@ -58,7 +73,6 @@ body {
     50% { transform: translateY(-3px); }
 }
 
-.nav-brand i { color:var(--accent); }
 .nav-links { display:flex; align-items:center; gap:1.2rem; }
 .nav-links a { color:var(--text-primary); text-decoration:none; font-weight:500; transition:.3s; }
 .nav-links a:hover { color:var(--accent); }
@@ -541,10 +555,10 @@ body.time-night .glass {
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
 }
 
-/* Special: Thunderstorm always dark (safety override) */
+/* Thunderstorm changes the weather effect, but the city-local time
+   background remains authoritative. */
 body.weather-thunderstorm {
-    background: linear-gradient(135deg, #000000 0%, #1a1a2e 50%, #16213e 100%) !important;
-    color: #ffffff !important;
+    color: #ffffff;
 }
 
 /* Smooth transition */
@@ -1495,5 +1509,315 @@ body {
 
     body {
         padding-bottom: max(2rem, env(safe-area-inset-bottom));
+    }
+}
+
+/* Upcoming rain notice - does not replace weather animations */
+.rain-notice {
+    width: min(100%, 1100px);
+    margin: 0 auto 1rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid rgba(255, 215, 0, 0.25);
+    border-radius: 14px;
+    background: rgba(20, 20, 20, 0.55);
+    color: var(--text-primary, #fff);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    font-size: 0.9rem;
+}
+
+.rain-notice i {
+    color: #4dabf7;
+    margin-right: 0.35rem;
+}
+
+.nav-brand, .nav-brand:visited, .nav-brand:hover, .nav-brand:focus { text-decoration: none; }
+/* ============================================
+   PROFESSIONAL AUTH PAGES (Login & Register)
+   ============================================ */
+
+.auth-container {
+    max-width: 480px;
+    margin: 3rem auto;
+    padding: 2.5rem;
+    border-radius: 24px;
+    animation: fadeInUp 0.5s ease;
+}
+
+@keyframes fadeInUp {
+    from {
+        opacity: 0;
+        transform: translateY(20px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Auth Header */
+.auth-header {
+    text-align: center;
+    margin-bottom: 2rem;
+}
+
+.auth-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 70px;
+    height: 70px;
+    background: linear-gradient(135deg, #ffd700 0%, #ff9800 100%);
+    border-radius: 50%;
+    margin-bottom: 1rem;
+    box-shadow: 0 8px 24px rgba(255, 215, 0, 0.4);
+    animation: iconFloat 3s ease-in-out infinite;
+}
+
+.auth-icon i {
+    font-size: 1.8rem;
+    color: #000;
+}
+
+@keyframes iconFloat {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-5px); }
+}
+
+.auth-header h2 {
+    font-size: 1.8rem;
+    font-weight: 700;
+    margin-bottom: 0.5rem;
+    color: var(--text-primary);
+}
+
+.auth-subtitle {
+    color: var(--text-secondary);
+    font-size: 0.95rem;
+    margin: 0;
+}
+
+/* Auth Form */
+.auth-form {
+    display: flex;
+    flex-direction: column;
+    gap: 1.2rem;
+}
+
+.form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.form-group label {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.form-group label i {
+    color: var(--accent);
+    font-size: 0.85rem;
+}
+
+.form-group input {
+    width: 100%;
+    padding: 0.85rem 1rem;
+    border-radius: 12px;
+    border: 1.5px solid var(--glass-border);
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+    font-size: 0.95rem;
+    font-family: 'Poppins', sans-serif;
+    transition: all 0.3s ease;
+    outline: none;
+}
+
+.form-group input::placeholder {
+    color: var(--text-secondary);
+    opacity: 0.7;
+}
+
+.form-group input:focus {
+    border-color: var(--accent);
+    background: rgba(255, 255, 255, 0.12);
+    box-shadow: 0 0 0 3px rgba(255, 215, 0, 0.15);
+    transform: translateY(-1px);
+}
+
+.form-group input:hover {
+    border-color: rgba(255, 215, 0, 0.5);
+}
+
+/* Form Hints */
+.form-hint {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    margin-top: 0.2rem;
+    padding-left: 0.3rem;
+}
+
+/* Password Hints List */
+.password-hints {
+    list-style: none;
+    padding: 0.75rem 1rem;
+    margin: 0.5rem 0 0 0;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+    border: 1px solid var(--glass-border);
+}
+
+.password-hints li {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    padding: 0.2rem 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.password-hints li i {
+    color: var(--accent);
+    font-size: 0.7rem;
+    opacity: 0.7;
+}
+
+/* Form Errors */
+.form-error {
+    background: rgba(255, 107, 107, 0.15);
+    border: 1px solid rgba(255, 107, 107, 0.3);
+    color: #ff6b6b;
+    padding: 0.6rem 0.9rem;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    margin-top: 0.3rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.form-error::before {
+    content: '⚠';
+    font-size: 1rem;
+}
+
+/* Button - Full Width */
+.btn-block {
+    width: 100%;
+    padding: 0.95rem !important;
+    font-size: 1rem !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+    letter-spacing: 0.3px;
+    border-radius: 12px !important;
+}
+
+.btn-block i {
+    font-size: 0.9rem;
+}
+
+/* Auth Footer */
+.auth-footer {
+    text-align: center;
+    margin-top: 1.8rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--glass-border);
+}
+
+.auth-footer p {
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+    margin: 0;
+}
+
+.auth-footer a {
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+    transition: all 0.2s ease;
+    margin-left: 0.3rem;
+}
+
+.auth-footer a:hover {
+    text-decoration: underline;
+    opacity: 0.85;
+}
+
+/* Time-based auth adjustments */
+body.time-afternoon .auth-icon i {
+    color: #fff;
+}
+
+body.time-afternoon .form-group input {
+    background: rgba(255, 255, 255, 0.6);
+    color: #1a1a2e;
+    border-color: rgba(0, 0, 0, 0.1);
+}
+
+body.time-afternoon .form-group input:focus {
+    background: #fff;
+    border-color: #ff9800;
+}
+
+body.time-afternoon .password-hints {
+    background: rgba(255, 255, 255, 0.5);
+    border-color: rgba(0, 0, 0, 0.1);
+}
+
+body.time-afternoon .form-hint,
+body.time-afternoon .password-hints li {
+    color: rgba(26, 26, 46, 0.7);
+}
+
+body.time-night .form-group input {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.15);
+}
+
+body.time-night .form-group input:focus {
+    background: rgba(255, 255, 255, 0.1);
+    border-color: var(--accent);
+}
+
+/* Responsive - Mobile */
+@media (max-width: 480px) {
+    .auth-container {
+        margin: 1.5rem 1rem;
+        padding: 1.8rem 1.5rem;
+        border-radius: 20px;
+    }
+
+    .auth-icon {
+        width: 60px;
+        height: 60px;
+    }
+
+    .auth-icon i {
+        font-size: 1.5rem;
+    }
+
+    .auth-header h2 {
+        font-size: 1.5rem;
+    }
+
+    .auth-subtitle {
+        font-size: 0.85rem;
+    }
+
+    .form-group input {
+        padding: 0.75rem 0.9rem;
+        font-size: 0.9rem;
+    }
+
+    .btn-block {
+        padding: 0.85rem !important;
+        font-size: 0.95rem !important;
     }
 }

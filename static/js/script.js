@@ -1,106 +1,127 @@
 // ============================================
-// REAL-TIME CLOCK
+// REAL-TIME CLOCK + CITY TIME BACKGROUND
 // ============================================
 let clockInterval = null;
-let cityUtcOffsetMs = 0;
-let serverTimeDelta = 0;
+let cityTimeZone = 'UTC';
+let citySunrise = null;
+let citySunset = null;
 
-function startRealTimeClock(offsetSeconds, serverUtcMs) {
+function startRealTimeClock(timeZone = 'UTC') {
     if (clockInterval) clearInterval(clockInterval);
-    
-    cityUtcOffsetMs = (offsetSeconds || 0) * 1000;
-    
-    if (serverUtcMs) {
-        serverTimeDelta = serverUtcMs - Date.now();
-    } else {
-        serverTimeDelta = 0;
+
+    cityTimeZone = timeZone || 'UTC';
+
+    // Validate the IANA timezone. If a bad timezone is returned, use UTC.
+    try {
+        new Intl.DateTimeFormat('en-US', { timeZone: cityTimeZone }).format(new Date());
+    } catch (error) {
+        console.warn('Invalid timezone:', cityTimeZone, 'Using UTC.');
+        cityTimeZone = 'UTC';
     }
-    
-    console.log('🕐 Clock started:', {
-        offsetSeconds,
-        offsetHours: offsetSeconds / 3600,
-        serverDelta: serverTimeDelta + 'ms'
-    });
-    
+
+    console.log('🕐 Clock started:', cityTimeZone);
     updateClock();
     clockInterval = setInterval(updateClock, 1000);
 }
 
+function getCityDateParts() {
+    try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: cityTimeZone,
+            weekday: 'long',
+            month: 'long',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false
+        }).formatToParts(new Date());
+
+        const values = {};
+        parts.forEach(part => {
+            if (part.type !== 'literal') values[part.type] = part.value;
+        });
+
+        let hour = Number(values.hour);
+        // Some browsers can return 24 for midnight with hour12:false.
+        if (hour === 24) hour = 0;
+
+        return {
+            dayName: values.weekday || '',
+            monthName: values.month || '',
+            date: values.day || '',
+            hour,
+            minute: Number(values.minute || 0),
+            second: Number(values.second || 0)
+        };
+    } catch (error) {
+        console.error('❌ City clock error:', error);
+        const now = new Date();
+        return {
+            dayName: now.toLocaleDateString('en-US', { weekday: 'long' }),
+            monthName: now.toLocaleDateString('en-US', { month: 'long' }),
+            date: now.getDate(),
+            hour: now.getHours(),
+            minute: now.getMinutes(),
+            second: now.getSeconds()
+        };
+    }
+}
+
 function updateClock() {
-    const nowUtcMs = Date.now() + serverTimeDelta;
-    const cityTimeMs = nowUtcMs + cityUtcOffsetMs;
-    const cityDate = new Date(cityTimeMs);
-    
-    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const months = ['January', 'February', 'March', 'April', 'May', 'June',
-                   'July', 'August', 'September', 'October', 'November', 'December'];
-    
-    const dayName = days[cityDate.getUTCDay()];
-    const monthName = months[cityDate.getUTCMonth()];
-    const date = cityDate.getUTCDate();
-    const hours24 = cityDate.getUTCHours();
-    const minutes = String(cityDate.getUTCMinutes()).padStart(2, '0');
-    const seconds = String(cityDate.getUTCSeconds()).padStart(2, '0');
-    
+    const cityDate = getCityDateParts();
+    const hours24 = cityDate.hour;
+    const minutes = String(cityDate.minute).padStart(2, '0');
+    const seconds = String(cityDate.second).padStart(2, '0');
     const period = hours24 >= 12 ? 'PM' : 'AM';
-    const hours24Display = String(hours24).padStart(2, '0');
-    
+    const hours12 = hours24 % 12 || 12;
+    const hoursDisplay = String(hours12).padStart(2, '0');
+
     const dateTimeEl = document.getElementById('dateTime');
     if (dateTimeEl) {
         dateTimeEl.innerHTML = `
-            <span class="date-text">${dayName}, ${monthName} ${date}</span>
+            <span class="date-text">${cityDate.dayName}, ${cityDate.monthName} ${cityDate.date}</span>
             <span class="time-text">
-                ${hours24Display}:${minutes}<span class="seconds">:${seconds}</span>
+                ${hoursDisplay}:${minutes}<span class="seconds">:${seconds}</span>
                 <span class="ampm">${period}</span>
             </span>
         `;
     }
-    
-    // Auto-update background based on real hour AND minute
-    updateTimeBackground(hours24, cityDate.getUTCMinutes());
-}
 
-// Store sunrise/sunset globally
-let citySunrise = null; // in minutes from midnight
-let citySunset = null;
+    updateTimeBackground(hours24, cityDate.minute);
+}
 
 function updateTimeBackground(hour, minute = 0) {
     let newPeriod;
-    
-    // If we don't have sunrise/sunset, fallback to hour-based
+
     if (citySunrise === null || citySunset === null) {
         if (hour >= 5 && hour < 12) newPeriod = 'morning';
         else if (hour >= 12 && hour < 17) newPeriod = 'afternoon';
         else if (hour >= 17 && hour < 20) newPeriod = 'sunset';
         else newPeriod = 'night';
     } else {
-        // Smart calculation using ACTUAL sunrise/sunset
         const currentMinutes = hour * 60 + minute;
         const dawnStart = citySunrise - 30;
-        const morningEnd = citySunrise + 240;   // 4 hours after sunrise
-        const sunsetStart = citySunset - 60;    // 1 hour before sunset
-        const nightStart = citySunset + 30;     // 30 min after sunset
-        
+        const morningEnd = citySunrise + 240;
+        const sunsetStart = citySunset - 60;
+        const nightStart = citySunset + 30;
+
         if (currentMinutes < dawnStart || currentMinutes >= nightStart) {
-            newPeriod = 'night';       // 🌙 Sun is down
+            newPeriod = 'night';
         } else if (currentMinutes < morningEnd) {
-            newPeriod = 'morning';     // 🌅 Blue hour
+            newPeriod = 'morning';
         } else if (currentMinutes < sunsetStart) {
-            newPeriod = 'afternoon';   // ☀️ Whitish
+            newPeriod = 'afternoon';
         } else {
-            newPeriod = 'sunset';      // 🌇 Orange (golden hour)
+            newPeriod = 'sunset';
         }
     }
-    
-    const currentMatch = document.body.className.match(/time-(\w+)/);
-    if (!currentMatch || currentMatch[1] !== newPeriod) {
-        document.body.classList.remove(
-            'time-morning', 'time-afternoon', 'time-sunset',
-            'time-night', 'time-dawn', 'time-day', 'time-dusk'
-        );
-        document.body.classList.add(`time-${newPeriod}`);
-        console.log('🎨 Period changed to:', newPeriod);
-    }
+
+    document.body.classList.remove(
+        'time-morning', 'time-afternoon', 'time-sunset',
+        'time-night', 'time-dawn', 'time-day', 'time-dusk'
+    );
+    document.body.classList.add(`time-${newPeriod}`);
 }
 
 // ============================================
@@ -147,10 +168,12 @@ document.querySelectorAll('.quick-city').forEach(link => {
     });
 });
 
-// URL param support
 const urlParams = new URLSearchParams(window.location.search);
-if (urlParams.get('city')) fetchWeather({ city: urlParams.get('city') });
-else fetchWeather({ city: 'London' });
+if (urlParams.get('city')) {
+    fetchWeather({ city: urlParams.get('city') });
+} else {
+    fetchWeather({ city: 'London' });
+}
 
 async function fetchWeather({ city, lat, lon }) {
     loader.classList.remove('hidden');
@@ -159,14 +182,15 @@ async function fetchWeather({ city, lat, lon }) {
     
     const params = new URLSearchParams({ units: currentUnit });
     if (city) params.append('city', city);
-    if (lat) { params.append('lat', lat); params.append('lon', lon); }
+    if (lat !== undefined && lat !== null && lon !== undefined && lon !== null) {
+        params.append('lat', lat);
+        params.append('lon', lon);
+    }
     
     try {
         const res = await fetch(`/api/weather/?${params}`);
         const json = await res.json();
-        
         console.log('📥 API Response:', json);
-        
         if (json.success) {
             renderWeather(json.data);
         } else {
@@ -201,33 +225,35 @@ function hideError() {
 function renderWeather(d) {
     try {
         console.log('🎨 Rendering weather for:', d.city);
-        
         currentCity = d.city;
         currentCountry = d.country;
         const unitSymbol = d.units === 'metric' ? '°C' : '°F';
         const speedUnit = d.units === 'metric' ? 'm/s' : 'mph';
 
-        // City name
         const cityEl = document.getElementById('cityName');
         if (cityEl) cityEl.textContent = `${d.city}${d.country ? ', ' + d.country : ''}`;
         
-        // Real-time clock
-        startRealTimeClock(d.timezone_offset_seconds, d.server_utc_timestamp);
+        // Set sunrise/sunset BEFORE starting the clock so the first
+        // background calculation uses the correct city's local time.
+        citySunrise = null;
+        citySunset = null;
 
-        // Save sunrise/sunset for smart background switching
         if (d.sunrise && d.sunset) {
             const [srH, srM] = d.sunrise.split(':').map(Number);
             const [ssH, ssM] = d.sunset.split(':').map(Number);
-            citySunrise = srH * 60 + srM;
-            citySunset = ssH * 60 + ssM;
-            console.log('🌅 Sunrise:', d.sunrise, '| 🌇 Sunset:', d.sunset);
+            if (Number.isFinite(srH) && Number.isFinite(srM)) {
+                citySunrise = srH * 60 + srM;
+            }
+            if (Number.isFinite(ssH) && Number.isFinite(ssM)) {
+                citySunset = ssH * 60 + ssM;
+            }
         }
+
+        startRealTimeClock(d.timezone || 'UTC');
         
-        // Weather Icon
         const iconEl = document.getElementById('weatherIcon');
         if (iconEl) iconEl.src = `https://openweathermap.org/img/wn/${d.icon}@4x.png`;
         
-        // Temperature
         const tempEl = document.getElementById('temperature');
         if (tempEl) tempEl.textContent = `${d.temp}${unitSymbol}`;
         
@@ -237,7 +263,6 @@ function renderWeather(d) {
         const feelsEl = document.getElementById('feelsLike');
         if (feelsEl) feelsEl.textContent = `Feels like ${d.feels_like}${unitSymbol}`;
         
-        // Details
         setText('humidity', `${d.humidity}%`);
         setText('wind', `${d.wind_speed} ${speedUnit} ${d.wind_direction || ''}`);
         setText('pressure', `${d.pressure} hPa`);
@@ -245,14 +270,12 @@ function renderWeather(d) {
         setText('sunrise', d.sunrise);
         setText('sunset', d.sunset);
         
-        // AQI with color
         const aqiEl = document.getElementById('aqi');
         if (aqiEl) {
             aqiEl.textContent = d.aqi_label;
             aqiEl.style.color = d.aqi_color;
         }
         
-        // Max/Min
         const maxminEl = document.getElementById('maxmin');
         if (maxminEl) {
             maxminEl.innerHTML =
@@ -260,7 +283,6 @@ function renderWeather(d) {
                 `<span style="color:#4dabf7;">↓ ${d.temp_min}${unitSymbol}</span>`;
         }
 
-        // Hourly Forecast
         const hourlyEl = document.getElementById('hourlyForecast');
         if (hourlyEl && d.hourly && d.hourly.length > 0) {
             hourlyEl.innerHTML = d.hourly.map(h => `
@@ -272,7 +294,6 @@ function renderWeather(d) {
                 </div>`).join('');
         }
 
-        // 10-Day Forecast
         const dailyEl = document.getElementById('dailyForecast');
         if (dailyEl && d.daily && d.daily.length > 0) {
             dailyEl.innerHTML = d.daily.map((day, index) => `
@@ -294,23 +315,33 @@ function renderWeather(d) {
                 </div>`).join('');
         }
 
-        // Chart
         if (d.hourly && d.hourly.length > 0) {
             drawChart(d.hourly, unitSymbol);
         }
 
-        // Weather background + animations
-        document.body.className = '';
-        document.body.classList.add(`weather-${d.main.toLowerCase()}`);
-        if (d.time_period) {
-            document.body.classList.add(`time-${d.time_period}`);
-        }
+        // Remove only weather/time classes. Do NOT clear the whole body class
+        // list because other CSS/JS may depend on classes already present.
+        document.body.classList.remove(
+            'weather-clear', 'weather-clouds', 'weather-rain',
+            'weather-drizzle', 'weather-snow', 'weather-thunderstorm',
+            'weather-mist', 'weather-fog', 'weather-haze', 'weather-smoke',
+            'time-morning', 'time-afternoon', 'time-sunset', 'time-night',
+            'time-dawn', 'time-day', 'time-dusk'
+        );
+        document.body.classList.add(`weather-${String(d.main || 'clear').toLowerCase()}`);
+
+        // The live clock is the single source of truth for the time background.
+        updateClock();
         
         if (typeof createWeatherEffect === 'function') {
-            createWeatherEffect(d.main, d.icon, d.is_daytime);
+            createWeatherEffect(d.main, d.icon, d.is_daytime, {
+                is_raining: d.is_raining,
+                is_snowing: d.is_snowing,
+                rain_amount: d.rain_amount,
+                snow_amount: d.snow_amount
+            });
         }
 
-        // Show weather content
         weatherContent.classList.remove('hidden');
         console.log('✅ Weather rendered successfully');
     } catch (err) {
@@ -326,8 +357,7 @@ function setText(id, text) {
 
 function drawChart(hourly, unit) {
     const canvas = document.getElementById('tempChart');
-    if (!canvas) return;
-    
+    if (!canvas || typeof Chart === 'undefined') return;
     const ctx = canvas.getContext('2d');
     if (tempChart) tempChart.destroy();
 
@@ -346,9 +376,7 @@ function drawChart(hourly, unit) {
                     data: temps,
                     borderColor: '#ffd700',
                     backgroundColor: 'rgba(255, 215, 0, 0.2)',
-                    tension: 0.4,
-                    fill: true,
-                    pointRadius: 6,
+                    tension: 0.4, fill: true, pointRadius: 6,
                     pointBackgroundColor: '#ffd700',
                 },
                 {
@@ -356,22 +384,15 @@ function drawChart(hourly, unit) {
                     data: feels,
                     borderColor: '#ff6b6b',
                     borderDash: [5, 5],
-                    tension: 0.4,
-                    fill: false,
-                    pointRadius: 4,
+                    tension: 0.4, fill: false, pointRadius: 4,
                 }
             ]
         },
         options: {
             responsive: true,
-            plugins: {
-                legend: { labels: { color: '#fff' } }
-            },
+            plugins: { legend: { labels: { color: '#fff' } } },
             scales: {
-                x: {
-                    ticks: { color: '#fff' },
-                    grid: { color: 'rgba(255,255,255,0.1)' }
-                },
+                x: { ticks: { color: '#fff' }, grid: { color: 'rgba(255,255,255,0.1)' } },
                 y: {
                     ticks: { color: '#fff' },
                     grid: { color: 'rgba(255,255,255,0.1)' },
@@ -383,33 +404,40 @@ function drawChart(hourly, unit) {
     });
 }
 
-// Add favorite
 document.getElementById('favBtn')?.addEventListener('click', async () => {
     if (!currentCity) return;
-    const csrfToken = document.cookie.split('; ')
-        .find(r => r.startsWith('csrftoken='))?.split('=')[1];
-    const res = await fetch('/favorites/add/', {
-        method: 'POST',
-        headers: { 
-            'Content-Type': 'application/json', 
-            'X-CSRFToken': csrfToken 
-        },
-        body: JSON.stringify({ city: currentCity, country: currentCountry })
-    });
-    const data = await res.json();
-    if (data.success) {
-        alert(data.created ? 'Added to favorites!' : 'Already in favorites');
+
+    try {
+        const csrfToken = document.cookie.split('; ')
+            .find(row => row.startsWith('csrftoken='))?.split('=')[1] || '';
+
+        const res = await fetch('/favorites/add/', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': csrfToken
+            },
+            body: JSON.stringify({ city: currentCity, country: currentCountry })
+        });
+
+        const data = await res.json();
+        if (data.success) {
+            alert(data.created ? 'Added to favorites!' : 'Already in favorites');
+        } else {
+            alert(data.error || 'Unable to add favorite.');
+        }
+    } catch (error) {
+        console.error('❌ Favorite error:', error);
+        alert('Unable to add favorite right now.');
     }
 });
 
-// Grid/List view toggle
 document.addEventListener('click', (e) => {
     if (e.target.closest('.view-btn')) {
         const btn = e.target.closest('.view-btn');
         const view = btn.dataset.view;
         document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
-        
         const dailyEl = document.getElementById('dailyForecast');
         if (view === 'list') {
             dailyEl.style.gridTemplateColumns = '1fr';
@@ -422,22 +450,38 @@ document.addEventListener('click', (e) => {
 // ============================================
 // WEATHER ANIMATIONS
 // ============================================
-function createWeatherEffect(weatherMain, icon, isDaytime = true) {
+function createWeatherEffect(weatherMain, icon, isDaytime = true, extraData = {}) {
     const existing = document.querySelector('.weather-effect');
     if (existing) existing.remove();
     const existingFlash = document.querySelector('.lightning-flash');
     if (existingFlash) existingFlash.remove();
+    document.querySelectorAll('.mist-layer').forEach(el => el.remove());
 
     const container = document.createElement('div');
     container.className = 'weather-effect';
     document.body.appendChild(container);
 
-    const type = weatherMain.toLowerCase();
+    let type = weatherMain.toLowerCase();
+    
+    // Only trust backend's rain/snow flag
+    if (extraData.is_snowing === true) {
+        type = 'snow';
+        console.log('❄️ SNOW animation');
+    } else if (extraData.is_raining === true) {
+        type = 'rain';
+        console.log('🌧️ RAIN animation');
+    }
+
+    console.log('🎬 Animation type:', type);
 
     switch (type) {
         case 'rain':
+            const rainCount = (extraData.rain_amount || 0) > 2 ? 200 : 120;
+            createRain(container, rainCount);
+            createClouds(container, 5, isDaytime);
+            break;
         case 'drizzle':
-            createRain(container, type === 'drizzle' ? 60 : 120);
+            createRain(container, 60);
             createClouds(container, 4, isDaytime);
             break;
         case 'snow':
