@@ -1016,3 +1016,24 @@ def login_view(request):
 def logout_view(request):
     logout(request)
     return redirect("home")
+def test_open_meteo(request):
+    url = (
+        "https://api.open-meteo.com/v1/forecast"
+        "?latitude=51.5074"
+        "&longitude=-0.1278"
+        "&current=temperature_2m"
+    )
+
+    try:
+        response = requests.get(url, timeout=15)
+
+        return JsonResponse({
+            "status": response.status_code,
+            "response": response.text[:500]
+        })
+
+    except Exception as e:
+        return JsonResponse({
+            "error": str(e),
+            "type": type(e).__name__
+        }, status=500)
